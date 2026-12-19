@@ -1,265 +1,364 @@
-const $ = s => document.querySelector(s);
-const messagesEl = $('#messages'), welcome = $('#welcome'), promptEl = $('#prompt'), form = $('#chatForm');
+const $ = (selector) => document.querySelector(selector);
 
-let mode = 'chat', busy = false;
-let conversations = JSON.parse(localStorage.getItem('arean_chats') || '[]');
-let current = [], currentTitle = 'New chat';
+const messagesEl = $("#messages");
+const welcome = $("#welcome");
+const input = $("#messageInput");
+const sendButton = $("#sendButton");
 
-const modeNames = {
-  chat:'AI Chat', learn:'Learning Assistant', code:'Coding Assistant',
-  math:'Math Solver', write:'Writing Assistant'
-};
+let mode = "chat";
+let conversations = JSON.parse(localStorage.getItem("areanlehChats") || "[]");
+let currentId = localStorage.getItem("areanlehCurrentChat") || null;
+let attachedFile = null;
+let imageMode = false;
 
-function toast(text) {
-  const t = $('#toast');
-  t.textContent = text;
-  t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2600);
+function saveChats() {
+  localStorage.setItem("areanlehChats", JSON.stringify(conversations.slice(0, 50)));
 }
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-  }[c]));
+function currentChat() {
+  return conversations.find(c => c.id === currentId);
 }
 
-function formatText(s) {
-  return escapeHtml(s)
-    .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\n/g, '<br>');
-}
+function newChat() {
+  $("#sidebar").classList.remove("open");
 
-function addMessage(role, text) {
-  const row = document.createElement('div');
-  row.className = `message ${role}`;
-  const avatar = role === 'assistant' ? '<div class="msg-avatar">✦</div>' : '';
-  row.innerHTML = `${avatar}<div class="bubble">${formatText(text)}</div>`;
+  currentId = crypto.randomUUID();
+  localStorage.setItem("areanlehCurrentChat", currentId);
 
-  if (role === 'assistant') {
-    const copy = document.createElement('button');
-    copy.textContent = 'Copy';
-    copy.className = 'copy-answer';
-    copy.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(text);
-        toast('Answer copied!');
-      } catch {
-        toast('Copy not supported by this browser.');
-      }
-    };
-    row.appendChild(copy);
-  }
-
-  messagesEl.appendChild(row);
-  row.scrollIntoView({block:'end', behavior:'smooth'});
-  return row;
-}
-
-function saveAll() {
-  localStorage.setItem('arean_chats', JSON.stringify(conversations));
-}
-
-function renderHistory() {
-  const el = $('#history');
-  el.innerHTML = '';
-
-  if (!conversations.length) {
-    el.innerHTML = '<div class="empty-history">Your conversations appear here.</div>';
-    return;
-  }
-
-  conversations.slice().reverse().forEach((c, i) => {
-    const b = document.createElement('button');
-    b.className = 'history-item';
-    b.textContent = c.title;
-    b.onclick = () => loadConversation(conversations.length - 1 - i);
-    el.appendChild(b);
+  conversations.unshift({
+    id: currentId,
+    title: "New chat",
+    messages: []
   });
-}
 
-function saveConversation() {
-  if (!current.length) return;
-
-  const item = {
-    id: current.id,
-    title: currentTitle,
-    messages: current
-  };
-
-  const index = conversations.findIndex(c => c.id === current.id);
-  if (index >= 0) conversations[index] = item;
-  else conversations.push(item);
-
-  if (conversations.length > 50) conversations.shift();
-  saveAll();
+  messagesEl.innerHTML = "";
+  welcome.style.display = "block";
+  saveChats();
   renderHistory();
 }
 
-function loadConversation(i) {
-  const c = conversations[i];
-  if (!c) return;
+function renderHistory() {
+  $("#history").innerHTML = "";
 
-  current = c.messages;
-  current.id = c.id;
-  currentTitle = c.title;
-  messagesEl.innerHTML = '';
-  welcome.style.display = 'none';
-
-  current.forEach(m => addMessage(m.role, m.content));
-  $('#sidebar').classList.remove('open');
-}
-
-function setMode(next) {
-  mode = next;
-  document.querySelectorAll('.mode').forEach(b =>
-    b.classList.toggle('active', b.dataset.mode === mode)
-  );
-
-  $('#topMode').textContent = modeNames[mode];
-  $('#welcomeText').textContent = ({
-    chat:'I’m AREANLEHVAH AI. What would you like to explore today?',
-    learn:'Let’s learn something new, one clear step at a time.',
-    code:'Share code or an error. I’ll help you understand and fix it.',
-    math:'Share a maths problem and we’ll work through it step by step.',
-    write:'Let’s write, improve, or translate something together.'
-  })[mode];
-
-  $('#sidebar').classList.remove('open');
-}
-
-document.querySelectorAll('.mode').forEach(b =>
-  b.addEventListener('click', () => setMode(b.dataset.mode))
-);
-
-document.querySelectorAll('.suggestions button').forEach(b => {
-  b.addEventListener('click', () => {
-    promptEl.value = b.dataset.prompt;
-    promptEl.focus();
-    promptEl.dispatchEvent(new Event('input'));
+  conversations.forEach(chat => {
+    const button = document.createElement("button");
+    button.textContent = "◦ " + chat.title;
+    button.onclick = () => loadChat(chat.id);
+    $("#history").appendChild(button);
   });
-});
-
-$('#newChat').onclick = () => {
-  saveConversation();
-  current = [];
-  current.id = crypto.randomUUID();
-  currentTitle = 'New chat';
-  messagesEl.innerHTML = '';
-  welcome.style.display = 'block';
-  promptEl.value = '';
-  setMode('chat');
-};
-
-$('#menuBtn').onclick = () => $('#sidebar').classList.toggle('open');
-$('#themeBtn').onclick = () => document.body.classList.toggle('light');
-
-$('#settingsBtn').onclick = async () => {
-  $('#settingsDialog').showModal();
-  try {
-    const r = await fetch('/api/status');
-    const s = await r.json();
-    $('#apiStatus').textContent = s.configured
-      ? `Connected · configured model: ${s.model}`
-      : 'Not connected · Check your server configuration.';
-  } catch {
-    $('#apiStatus').textContent = 'Could not check server status.';
-  }
-};
-
-// Voice input
-const voiceBtn = document.createElement('button');
-voiceBtn.type = 'button';
-voiceBtn.className = 'voice-btn';
-voiceBtn.textContent = '🎙';
-voiceBtn.title = 'Voice input';
-$('#composer')?.appendChild(voiceBtn);
-
-if (!$('#composer')) {
-  $('.composer-bottom').prepend(voiceBtn);
 }
 
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+function loadChat(id) {
+  currentId = id;
+  localStorage.setItem("areanlehCurrentChat", id);
 
-voiceBtn.onclick = () => {
-  if (!SpeechRecognition) {
-    toast('Voice input is not supported in this browser.');
-    return;
+  const chat = currentChat();
+  if (!chat) return;
+
+  messagesEl.innerHTML = "";
+  welcome.style.display = chat.messages.length ? "none" : "block";
+
+  chat.messages.forEach(m => addMessage(m.role, m.content, false));
+
+  $("#sidebar").classList.remove("open");
+}
+
+function addMessage(role, content, save = true) {
+  welcome.style.display = "none";
+
+  const wrapper = document.createElement("div");
+  wrapper.className = `message ${role}`;
+
+  const bubble = document.createElement("div");
+  bubble.className = "message-bubble";
+  bubble.textContent = content;
+
+  wrapper.appendChild(bubble);
+
+  if (role === "assistant") {
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
+
+    const copy = document.createElement("button");
+    copy.textContent = "Copy";
+    copy.onclick = () => navigator.clipboard.writeText(content);
+
+    actions.appendChild(copy);
+    wrapper.appendChild(actions);
   }
 
-  const recognition = new SpeechRecognition();
-  recognition.lang = 'en-IN';
-  recognition.interimResults = false;
+  messagesEl.appendChild(wrapper);
+  $("#chatArea").scrollTop = $("#chatArea").scrollHeight;
 
-  voiceBtn.textContent = '🔴';
-  recognition.onresult = e => {
-    promptEl.value += (promptEl.value ? ' ' : '') + e.results[0][0].transcript;
-    promptEl.dispatchEvent(new Event('input'));
-  };
-  recognition.onerror = () => toast('Voice input could not start.');
-  recognition.onend = () => voiceBtn.textContent = '🎙';
-  recognition.start();
-};
+  if (save && currentChat()) {
+    currentChat().messages.push({ role, content });
+    saveChats();
+  }
+}
 
-promptEl.addEventListener('input', () => {
-  promptEl.style.height = 'auto';
-  promptEl.style.height = Math.min(promptEl.scrollHeight, 160) + 'px';
-});
+async function sendMessage(customText) {
+  const text = (customText || input.value).trim();
+  if (!text && !attachedFile) return;
 
-form.addEventListener('submit', async e => {
-  e.preventDefault();
+  if (!currentId || !currentChat()) newChat();
 
-  const text = promptEl.value.trim();
-  if (!text || busy) return;
+  let displayText = text;
+  let imageData = null;
+  let mimeType = null;
 
-  if (!current.id) current.id = crypto.randomUUID();
-  if (!current.length) currentTitle = text.slice(0, 38);
+  if (attachedFile) {
+    displayText += `\n[Attached file: ${attachedFile.name}]`;
 
-  welcome.style.display = 'none';
-  promptEl.value = '';
-  promptEl.style.height = 'auto';
+    if (attachedFile.type.startsWith("image/")) {
+      if (attachedFile.size > 10 * 1024 * 1024) {
+        alert("Image must be smaller than 10 MB.");
+        return;
+      }
 
-  current.push({role:'user', content:text});
-  addMessage('user', text);
-  saveConversation();
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(attachedFile);
+      });
 
-  busy = true;
-  $('#sendBtn').disabled = true;
+      imageData = dataUrl.split(",")[1];
+      mimeType = attachedFile.type;
+    }
+  }
 
-  const typing = document.createElement('div');
-  typing.className = 'typing';
-  typing.textContent = 'AREANLEHVAH AI is thinking…';
-  messagesEl.appendChild(typing);
+  if (imageMode && !imageData) {
+    displayText = "[IMAGE CREATION REQUEST] " + displayText;
+  }
+
+  addMessage("user", displayText);
+  input.value = "";
+
+  if (currentChat().messages.length === 1) {
+    currentChat().title = text.slice(0, 35) || "New chat";
+    renderHistory();
+  }
+
+  const history = currentChat().messages.map(m => ({
+    role: m.role,
+    content: m.content
+  }));
+
+  const loading = document.createElement("div");
+  loading.className = "message assistant";
+  loading.innerHTML = '<div class="message-bubble">Thinking...</div>';
+  messagesEl.appendChild(loading);
+
+  sendButton.disabled = true;
 
   try {
-    const response = await fetch('/api/chat', {
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({
-        messages:current.map(m => ({role:m.role, content:m.content})),
-        mode
-      })
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: history, mode, imageData, mimeType })
     });
 
     const data = await response.json();
-    typing.remove();
+    loading.remove();
 
-    if (!response.ok) throw new Error(data.error || 'Something went wrong.');
+    if (!response.ok) throw new Error(data.error || "Request failed");
 
-    current.push({role:'assistant', content:data.reply});
-    addMessage('assistant', data.reply);
-    saveConversation();
-  } catch (err) {
-    typing.remove();
-    addMessage('assistant', `I couldn’t complete that request. ${err.message}`);
-    toast(err.message);
+    addMessage("assistant", data.reply);
+  } catch (error) {
+    loading.remove();
+    addMessage("assistant", "Sorry, something went wrong: " + error.message);
   } finally {
-    busy = false;
-    $('#sendBtn').disabled = false;
-    promptEl.focus();
+    sendButton.disabled = false;
+    attachedFile = null;
+    $("#fileInput").value = "";
+    imageMode = false;
+    $("#imageButton").classList.remove("active");
+    input.placeholder = "Message AREANLEHVAH AI...";
+  }
+}
+
+sendButton.addEventListener("click", () => sendMessage());
+
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
   }
 });
 
-current.id = crypto.randomUUID();
+$("#newChat").onclick = newChat;
+
+document.querySelectorAll(".mode").forEach(button => {
+  button.onclick = () => {
+    document.querySelector(".mode.active")?.classList.remove("active");
+    button.classList.add("active");
+    mode = button.dataset.mode;
+    $("#sidebar").classList.remove("open");
+  };
+});
+
+document.querySelectorAll(".suggestion").forEach(button => {
+  button.onclick = () => sendMessage(button.dataset.prompt);
+});
+
+$("#mobileMenu").onclick = () => {
+  $("#sidebar").classList.toggle("open");
+};
+
+const savedTheme = localStorage.getItem("areanlevah-theme");
+if (savedTheme === "light") document.body.classList.add("light");
+
+$("#themeToggle").onclick = () => {
+  const isLight = document.body.classList.toggle("light");
+  localStorage.setItem("areanlevah-theme", isLight ? "light" : "dark");
+  $("#themeToggle").textContent = isLight ? "☀️" : "◐";
+};
+
+$("#themeToggle").textContent =
+  document.body.classList.contains("light") ? "☀️" : "◐";
+
+$("#settingsButton").onclick = async () => {
+  $("#settingsDialog").classList.add("open");
+  $("#apiStatus").textContent = "Checking connection...";
+
+  try {
+    const response = await fetch("/api/status");
+    const data = await response.json();
+
+    $("#apiStatus").textContent =
+      data.configured ? `Connected • ${data.model}` : "API key missing";
+  } catch {
+    $("#apiStatus").textContent = "Server unavailable";
+  }
+};
+
+$("#closeSettings").onclick = () => {
+  $("#settingsDialog").classList.remove("open");
+};
+
+$("#imageButton").onclick = () => {
+  imageMode = !imageMode;
+  $("#imageButton").classList.toggle("active", imageMode);
+
+  input.placeholder = imageMode
+    ? "Describe the image you want to create..."
+    : "Message AREANLEHVAH AI...";
+};
+
+$("#attachButton").onclick = () => $("#fileInput").click();
+
+$("#fileInput").onchange = event => {
+  attachedFile = event.target.files[0] || null;
+
+  if (attachedFile) {
+    input.placeholder = "Attached: " + attachedFile.name;
+  }
+};
+
+const SpeechRecognition =
+  window.SpeechRecognition || window.webkitSpeechRecognition;
+
+if (SpeechRecognition) {
+  const recognition = new SpeechRecognition();
+  recognition.lang = "en-IN";
+  recognition.interimResults = false;
+
+  $("#voiceButton").onclick = () => recognition.start();
+
+  recognition.onresult = event => {
+    input.value += event.results[0][0].transcript;
+  };
+} else {
+  $("#voiceButton").onclick = () =>
+    alert("Voice input is not supported in this browser.");
+}
+
 renderHistory();
+
+if (currentId && conversations.some(c => c.id === currentId)) {
+  loadChat(currentId);
+} else if (conversations.length) {
+  loadChat(conversations[0].id);
+} else {
+  newChat();
+}
+
+document.querySelector("#brandHome").onclick = () => {
+  if (currentId && currentChat()) {
+    loadChat(currentId);
+  } else {
+    newChat();
+  }
+};
+
+document.querySelector("#brandHome").onkeydown = e => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    document.querySelector("#brandHome").click();
+  }
+};
+
+$("#mobileMenu").onclick = () => {
+  const isOpen = $("#sidebar").classList.toggle("open");
+  document.body.classList.toggle("sidebar-open", isOpen);
+};
+
+document.addEventListener("click", (e) => {
+  const sidebar = $("#sidebar");
+  if (
+    sidebar.classList.contains("open") &&
+    !sidebar.contains(e.target) &&
+    !$("#mobileMenu").contains(e.target)
+  ) {
+    sidebar.classList.remove("open");
+    document.body.classList.remove("sidebar-open");
+  }
+});
+
+
+const personalities = [
+ {name:"Friend",emoji:"💙",tags:["Supportive","Positive","Caring"],description:"Your friendly companion, always ready to listen and help."},
+ {name:"Mentor",emoji:"🧠",tags:["Wise","Patient","Helpful"],description:"Learn new things with clear guidance and practical advice."},
+ {name:"Creative",emoji:"🎨",tags:["Imaginative","Original","Inspiring"],description:"Explore fresh ideas and turn imagination into reality."},
+ {name:"Commander",emoji:"🔥",tags:["Direct","Focused","Strategic"],description:"Stay focused, take action and achieve your goals."}
+];
+
+let selectedPersonality = 0;
+
+function showPersonality(index) {
+ selectedPersonality = (index + 4) % 4;
+ const p = personalities[selectedPersonality];
+ $("#personalityEmoji").textContent = p.emoji;
+ $("#personalityName").textContent = p.name;
+ $("#personalityDescription").textContent = p.description;
+ $("#personalityTags").innerHTML = p.tags.map(t=>`<span>${t}</span>`).join("");
+ document.querySelectorAll(".dot").forEach((d,i)=>d.classList.toggle("active",i===selectedPersonality));
+}
+
+document.querySelectorAll(".dot").forEach(d=>{
+ d.addEventListener("click",()=>showPersonality(Number(d.dataset.index)));
+});
+
+let touchStartX = 0;
+const personalityCard = document.querySelector(".personality-card");
+personalityCard.addEventListener("touchstart",e=>touchStartX=e.changedTouches[0].screenX,{passive:true});
+personalityCard.addEventListener("touchend",e=>{
+ const diff=e.changedTouches[0].screenX-touchStartX;
+ if(Math.abs(diff)>45) showPersonality(selectedPersonality+(diff<0?1:-1));
+},{passive:true});
+
+$("#getStarted").onclick = ()=>{
+ localStorage.setItem("areanlehPersonality",personalities[selectedPersonality].name);
+ $("#personalityScreen").style.display="none";
+ $("#chatApp").style.display="flex";
+};
+
+if(true){
+ $("#personalityScreen").style.display="flex";
+ $("#chatApp").style.display="none";
+} else {
+ $("#personalityScreen").style.display="none";
+ $("#chatApp").style.display="flex";
+}
+
+showPersonality(Number(localStorage.getItem("areanlehPersonalityIndex")||0));

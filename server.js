@@ -8,7 +8,7 @@ dotenv.config();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
-app.use(express.json({ limit: '12mb' }));
+app.use(express.json({ limit: '20mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
@@ -22,7 +22,7 @@ app.get('/api/status', (_req, res) => {
 });
 
 app.post('/api/chat', async (req, res) => {
-  const { messages = [], mode = 'chat' } = req.body || {};
+  const { messages = [], mode = 'chat', imageData, mimeType } = req.body || {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ error: 'Add a message first.' });
@@ -43,9 +43,14 @@ app.post('/api/chat', async (req, res) => {
 
   const contents = messages.slice(-24)
     .filter(m => ['user', 'assistant', 'model'].includes(m.role))
-    .map(m => ({
+    .map((m, index) => ({
       role: m.role === 'assistant' ? 'model' : m.role,
-      parts: [{ text: String(m.content ?? '') }]
+      parts: [
+        { text: String(m.content ?? '') },
+        ...(imageData && mimeType?.startsWith('image/') && m.role === 'user' && index === messages.length - 1
+          ? [{ inlineData: { mimeType, data: imageData } }]
+          : [])
+      ]
     }))
     .filter(m => m.parts[0].text.trim());
 

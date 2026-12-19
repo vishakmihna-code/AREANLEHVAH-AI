@@ -1,36 +1,147 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#090711"><meta name="description" content="AREANLEHVAH AI — Think Beyond. Learn Everything.">
-  <title>AREANLEHVAH AI</title><link rel="stylesheet" href="/style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101014">
+  <title>AREANLEHVAH AI</title>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="app-shell">
+<div id="personalityScreen" class="personality-screen">
+  <div class="welcome-brand">AREANLEHVAH <b>AI</b></div>
+  <div class="ai-orb"><div class="orb-core"><svg viewBox="0 0 100 100">
+  <path d="M10 42 L12 8 L40 28 Q50 23 60 28 L88 8 L90 42 Q100 60 85 80 Q70 96 50 96 Q30 96 15 80 Q0 60 10 42Z" fill="#e8f7ff"/>
+  </svg></div></div>
+  <p class="eyebrow">YOUR AI. YOUR STYLE.</p>
+  <h1>Choose your<br><span>personality.</span></h1>
+  <p class="intro">An intelligence that adapts to you.</p>
+  <div class="personality-card">
+    <div id="personalityEmoji">💙</div>
+    <h2 id="personalityName">Friend</h2>
+    <div id="personalityTags"></div>
+    <p id="personalityDescription">Your friendly companion, always ready to listen and help.</p>
+  </div>
+  <div id="personalityDots" class="personality-dots">
+    <button class="dot active" data-index="0"></button>
+    <button class="dot" data-index="1"></button>
+    <button class="dot" data-index="2"></button>
+    <button class="dot" data-index="3"></button>
+  </div>
+  <p class="swipe-hint">← SWIPE TO EXPLORE →</p>
+  <button id="getStarted" class="get-started">Get Started →</button>
+</div>
+
+<div class="app-shell" id="chatApp" style="display:none">
+
   <aside class="sidebar" id="sidebar">
-    <div class="brand"><div class="brand-mark" aria-label="Faceless cat logo"><svg viewBox="0 0 100 100" role="img"><path d="M17 46 14 13 39 30Q50 25 61 30L86 13 83 47Q91 61 84 75 74 92 50 92 26 92 16 75 9 61 17 46Z"/><path d="M28 55Q50 42 72 55" class="cat-line"/></svg></div><div><b>AREANLEHVAH</b><small>ARTIFICIAL INTELLIGENCE</small></div></div>
+    <div class="brand" id="brandHome" role="button" tabindex="0">
+      <div class="brand-mark cat-logo"><svg viewBox="0 0 100 100">
+<path d="M10 42 L12 8 L40 28 Q50 23 60 28 L88 8 L90 42 Q100 60 85 80 Q70 96 50 96 Q30 96 15 80 Q0 60 10 42Z" fill="currentColor"/>
+
+</svg></div>
+      <span>AREANLEHVAH <b>AI</b></span>
+    </div>
+
     <button class="new-chat" id="newChat">＋ <span>New chat</span></button>
+
     <div class="side-label">WORKSPACE</div>
-    <nav class="modes" aria-label="AI modes">
-      <button class="mode active" data-mode="chat"><span>✦</span> AI Chat</button>
-      <button class="mode" data-mode="learn"><span>▤</span> Learning Assistant</button>
-      <button class="mode" data-mode="code"><span>⌘</span> Coding Assistant</button>
-      <button class="mode" data-mode="math"><span>∑</span> Math Solver</button>
-      <button class="mode" data-mode="write"><span>✎</span> Writing Assistant</button>
+    <nav class="modes">
+      <button class="mode active" data-mode="chat">✦ AI Chat</button>
+      <button class="mode" data-mode="learn">▤ Learning</button>
+      <button class="mode" data-mode="code">⌘ Coding</button>
+      <button class="mode" data-mode="math">∑ Math Solver</button>
+      <button class="mode" data-mode="write">✎ Writing</button>
     </nav>
-    <div class="side-label history-label">RECENT CHATS</div><div id="history" class="history"><div class="empty-history">Your conversations appear here.</div></div>
-    <div class="sidebar-bottom"><div class="profile"><div class="avatar">A</div><div><b>Guest workspace</b><small>Local session</small></div><button id="settingsBtn" title="Settings">⚙</button></div></div>
+
+    <div class="side-label history-label">RECENT CHATS</div>
+    <div class="history" id="history"></div>
+
+    <div class="sidebar-bottom">
+      <div class="profile">
+        <div class="avatar">A</div>
+        <div>
+          <strong>AREANLEHVAH AI</strong>
+          <small>Personal workspace</small>
+        </div>
+      </div>
+      <button id="settingsButton" class="settings-button">⚙ Settings</button>
+    </div>
   </aside>
+
   <main class="main">
-    <header class="topbar"><button class="mobile-menu" id="menuBtn">☰</button><div class="top-title"><span class="status-dot"></span><span id="topMode">AI Chat</span><span class="model-pill">AI ASSISTANT</span></div><button class="theme-btn" id="themeBtn" title="Toggle theme">◐</button></header>
+    <header class="topbar">
+      <button class="mobile-menu" id="mobileMenu">☰</button>
+      <div class="top-title">AREANLEHVAH AI <span>✦</span></div>
+      <button id="themeToggle" class="theme-toggle">◐</button>
+    </header>
+
     <section class="chat-area" id="chatArea">
-      <div class="welcome" id="welcome"><div class="welcome-logo"><svg viewBox="0 0 100 100"><path d="M17 46 14 13 39 30Q50 25 61 30L86 13 83 47Q91 61 84 75 74 92 50 92 26 92 16 75 9 61 17 46Z"/><path d="M28 55Q50 42 72 55" class="cat-line"/></svg><i></i></div><div class="eyebrow">YOUR AI COMPANION</div><h1>Think beyond.<br><span>Learn everything.</span></h1><p id="welcomeText">I'm AREANLEHVAH AI. What would you like to explore today?</p><div class="suggestions" id="suggestions"><button data-prompt="Teach me Python from absolute beginner level."><b>⌘</b><span><strong>Learn Python</strong><small>Start from the basics</small></span><i>↗</i></button><button data-prompt="Explain a difficult topic in simple steps."><b>✦</b><span><strong>Understand anything</strong><small>Clear step-by-step answers</small></span><i>↗</i></button><button data-prompt="Help me debug this code. Explain each error."><b>⌁</b><span><strong>Debug my code</strong><small>Find and explain errors</small></span><i>↗</i></button><button data-prompt="Help me solve a maths problem step by step."><b>∑</b><span><strong>Solve a problem</strong><small>Maths made clearer</small></span><i>↗</i></button></div></div>
+      <div class="welcome" id="welcome">
+        <div class="welcome-icon cat-logo large"><svg viewBox="0 0 100 100">
+<path d="M10 42 L12 8 L40 28 Q50 23 60 28 L88 8 L90 42 Q100 60 85 80 Q70 96 50 96 Q30 96 15 80 Q0 60 10 42Z" fill="currentColor"/>
+
+</svg></div>
+        <h1>What can I help with?</h1>
+        <p>Your AI assistant for ideas, learning, coding and more.</p>
+
+        <div class="suggestions">
+          <button class="suggestion" data-prompt="Teach me Python from the beginning">
+            <span>⌘</span>
+            <strong>Learn something</strong>
+            <small>Understand new topics step by step</small>
+          </button>
+          <button class="suggestion" data-prompt="Help me build a website">
+            <span>✧</span>
+            <strong>Build something</strong>
+            <small>Create websites and projects</small>
+          </button>
+          <button class="suggestion" data-prompt="Explain this maths problem step by step">
+            <span>∑</span>
+            <strong>Solve a problem</strong>
+            <small>Maths, science and more</small>
+          </button>
+          <button class="suggestion" data-prompt="Give me some creative ideas">
+            <span>✎</span>
+            <strong>Get creative</strong>
+            <small>Explore new ideas and writing</small>
+          </button>
+        </div>
+      </div>
+
       <div class="messages" id="messages" aria-live="polite"></div>
     </section>
-    <footer class="composer-wrap"><form class="composer" id="chatForm"><textarea id="prompt" rows="1" placeholder="Message AREANLEHVAH AI..." aria-label="Message AREANLEHVAH AI"></textarea><div class="composer-bottom"><div class="composer-hint"><span>✦</span> AI can make mistakes. Verify important information.</div><button class="send-btn" id="sendBtn" type="submit" aria-label="Send message">↑</button></div></form><div class="footer-note">AREANLEHVAH AI <span>·</span> Think Beyond. Learn Everything.</div></footer>
+
+    <div class="composer-bottom">
+      <div class="composer" id="composer">
+        <textarea id="messageInput" rows="1"
+          placeholder="Message AREANLEHVAH AI..."></textarea>
+
+        <div class="composer-actions">
+          <div class="composer-tools">
+            <button id="attachButton" title="Attach file">＋</button>
+            <button id="imageButton" title="Image creation">▧ Image</button>
+            <button id="voiceButton" title="Voice input">🎙</button>
+          </div>
+          <button id="sendButton" class="send-button" title="Send message">↑</button>
+        </div>
+        <input type="file" id="fileInput" hidden accept="image/*,.pdf,.txt">
+      </div>
+      <p class="disclaimer">AREANLEHVAH AI can make mistakes. Check important information.</p>
+    </div>
   </main>
 </div>
-<div class="toast" id="toast" role="status"></div>
-<dialog id="settingsDialog"><form method="dialog" class="dialog-card"><button class="dialog-close" aria-label="Close">×</button><div class="eyebrow">PREFERENCES</div><h2>Settings</h2><p>AI provider connection</p><div id="apiStatus" class="api-status">Checking connection…</div><p class="setting-note">To connect a real AI model, add your provider API key to the server's <code>.env</code> file. Never share your API key in chat.</p><button class="primary-btn">Done</button></form></dialog>
+
+<div class="settings-dialog" id="settingsDialog">
+  <div class="settings-content">
+    <button id="closeSettings">✕</button>
+    <h2>Settings</h2>
+    <p>AREANLEHVAH AI</p>
+    <div id="apiStatus">Checking connection...</div>
+  </div>
+</div>
+
 <script src="/app.js"></script>
-</body></html>
+</body>
+</html>
