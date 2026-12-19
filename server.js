@@ -69,7 +69,7 @@ app.post('/api/chat', async (req, res) => {
           contents,
           generationConfig: {
             temperature: 0.7,
-            maxOutputTokens: 2048
+            maxOutputTokens: 1024
           }
         })
       }
