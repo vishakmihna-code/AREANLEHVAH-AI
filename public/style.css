@@ -894,3 +894,70 @@ body.light .mode:hover,
 body.light .suggestion:hover {
   background: #e8e1f0 !important;
 }
+
+/* Account settings */
+.account-area {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.account-area h3 {
+  margin: 8px 0 12px;
+}
+
+.account-area input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 10px 0;
+  padding: 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  outline: none;
+}
+
+.account-area input:focus {
+  border-color: #7777ff;
+}
+
+.auth-switch {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.auth-switch button,
+.auth-submit,
+#logoutButton {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--panel2);
+  cursor: pointer;
+}
+
+.auth-submit {
+  width: 100%;
+  background: #5555dd;
+  color: white;
+  border: 0;
+}
+
+#logoutButton {
+  margin-top: 12px;
+}
+
+#authMessage {
+  min-height: 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.settings-content {
+  max-height: 85vh;
+  overflow-y: auto;
+}

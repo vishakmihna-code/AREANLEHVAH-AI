@@ -236,6 +236,132 @@ $("#closeSettings").onclick = () => {
   $("#settingsDialog").classList.remove("open");
 };
 
+// Account management
+async function refreshAccount() {
+  const info = $("#accountInfo");
+  const forms = $("#authForms");
+  const logout = $("#logoutButton");
+
+  try {
+    const response = await fetch("/api/auth/me", {
+      credentials: "same-origin",
+      headers: { "Accept": "application/json" }
+    });
+    const data = await response.json();
+
+    if (!response.ok) throw new Error(data.error || "Could not check account.");
+
+    if (data.user) {
+      info.textContent = "Logged in as " +
+        (data.user.username || data.user.email) +
+        " • " + (data.user.plan || "free").toUpperCase() + " plan";
+      forms.style.display = "none";
+      logout.style.display = "block";
+    } else {
+      info.textContent = "You are using Guest mode.";
+      forms.style.display = "block";
+      logout.style.display = "none";
+    }
+  } catch {
+    info.textContent = "Could not check account. Please try again.";
+  }
+}
+
+function authMessage(message, isError = false) {
+  const el = $("#authMessage");
+  el.textContent = message;
+  el.style.color = isError ? "#ff7777" : "var(--muted)";
+}
+
+$("#settingsButton").addEventListener("click", refreshAccount);
+
+$("#showLogin").onclick = () => {
+  $("#loginForm").style.display = "block";
+  $("#signupForm").style.display = "none";
+  authMessage("");
+};
+
+$("#showSignup").onclick = () => {
+  $("#loginForm").style.display = "none";
+  $("#signupForm").style.display = "block";
+  authMessage("");
+};
+
+$("#loginForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#loginForm button[type='submit']");
+  button.disabled = true;
+  authMessage("Signing in...");
+
+  try {
+    const response = await fetch("/api/auth/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({
+        email: $("#loginEmail").value,
+        password: $("#loginPassword").value
+      })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Login failed.");
+
+    $("#loginPassword").value = "";
+    authMessage("Login successful.");
+    await refreshAccount();
+  } catch (error) {
+    authMessage(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#signupForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#signupForm button[type='submit']");
+  button.disabled = true;
+  authMessage("Creating your account...");
+
+  try {
+    const response = await fetch("/api/auth/register", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({
+        username: $("#signupUsername").value,
+        email: $("#signupEmail").value,
+        password: $("#signupPassword").value
+      })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Signup failed.");
+
+    $("#signupPassword").value = "";
+    authMessage("Account created successfully.");
+    await refreshAccount();
+  } catch (error) {
+    authMessage(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#logoutButton").onclick = async () => {
+  try {
+    const response = await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Accept": "application/json" }
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Logout failed.");
+    authMessage("Logged out.");
+    await refreshAccount();
+  } catch (error) {
+    authMessage(error.message, true);
+  }
+};
+
 $("#imageButton").onclick = () => {
   imageMode = !imageMode;
   $("#imageButton").classList.toggle("active", imageMode);

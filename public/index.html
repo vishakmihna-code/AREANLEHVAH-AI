@@ -138,7 +138,36 @@
     <button id="closeSettings">✕</button>
     <h2>Settings</h2>
     <p>AREANLEHVAH AI</p>
+
     <div id="apiStatus">Checking connection...</div>
+    <div class="account-area" id="accountArea">
+      <h3>Your account</h3>
+      <div id="accountInfo">Checking account...</div>
+
+      <div id="authForms">
+        <div class="auth-switch">
+          <button type="button" id="showLogin">Login</button>
+          <button type="button" id="showSignup">Create account</button>
+        </div>
+
+        <form id="loginForm">
+          <input type="email" id="loginEmail" placeholder="Email address" required autocomplete="email">
+          <input type="password" id="loginPassword" placeholder="Password" required autocomplete="current-password">
+          <button type="submit" class="auth-submit">Login</button>
+        </form>
+
+        <form id="signupForm" style="display:none">
+          <input type="text" id="signupUsername" placeholder="Username (3–24 characters)" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" required autocomplete="username">
+          <input type="email" id="signupEmail" placeholder="Email address" required autocomplete="email">
+          <input type="password" id="signupPassword" placeholder="Password (10–128 characters)" minlength="10" maxlength="128" required autocomplete="new-password">
+          <button type="submit" class="auth-submit">Create account</button>
+        </form>
+      </div>
+
+      <button type="button" id="logoutButton" style="display:none">Logout</button>
+      <p id="authMessage" role="status"></p>
+      <small>Guest chat remains available without an account.</small>
+    </div>
   </div>
 </div>
 

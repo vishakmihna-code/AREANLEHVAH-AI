@@ -235,8 +235,15 @@ async function createSession(userId, res) {
 
 app.post('/api/auth/register', authRateLimit, async (req, res) => {
   try {
+    const username = String(req.body?.username || '').trim().toLowerCase();
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
+
+    if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+      return res.status(400).json({
+        error: 'Username must be 3–24 characters using letters, numbers or underscores.'
+      });
+    }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       return res.status(400).json({ error: 'Enter a valid email address.' });
@@ -251,8 +258,8 @@ app.post('/api/auth/register', authRateLimit, async (req, res) => {
     const passwordHash = salt + ':' + Buffer.from(derived).toString('hex');
 
     const result = await pool.query(
-      'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email, plan, created_at',
-      [email, passwordHash]
+      'INSERT INTO users (username, email, password_hash) VALUES ($1, $2, $3) RETURNING id, username, email, plan, created_at',
+      [username, email, passwordHash]
     );
 
     const user = result.rows[0];
@@ -261,7 +268,9 @@ app.post('/api/auth/register', authRateLimit, async (req, res) => {
     res.status(201).json({ user });
   } catch (error) {
     if (error.code === '23505') {
-      return res.status(409).json({ error: 'An account with this email already exists.' });
+      return res.status(409).json({
+        error: 'That username or email is already registered.'
+      });
     }
     console.error('Registration error:', error.message);
     res.status(500).json({ error: 'Could not create account. Please try again.' });
@@ -274,7 +283,7 @@ app.post('/api/auth/login', authRateLimit, async (req, res) => {
     const password = String(req.body?.password || '');
 
     const result = await pool.query(
-      'SELECT id, email, password_hash, plan, created_at FROM users WHERE email = $1',
+      'SELECT id, username, email, password_hash, plan, created_at FROM users WHERE email = $1',
       [email]
     );
 
@@ -312,7 +321,7 @@ app.get('/api/auth/me', async (req, res) => {
     if (!token) return res.json({ user: null });
 
     const result = await pool.query(
-      'SELECT u.id, u.email, u.plan, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > NOW()',
+      'SELECT u.id, u.username, u.email, u.plan, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > NOW()',
       [hashToken(token)]
     );
 
