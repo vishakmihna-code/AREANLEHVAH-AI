@@ -3,6 +3,8 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import pg from 'pg';
+import { randomBytes, createHash, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 
 dotenv.config();
 
@@ -165,6 +167,176 @@ app.post('/api/chat', async (req, res) => {
     });
   }
 });
+
+
+const scrypt = promisify(scryptCallback);
+const SESSION_DAYS = 30;
+const authAttempts = new Map();
+
+app.set('trust proxy', 1);
+
+function authRateLimit(req, res, next) {
+  const key = req.ip || 'unknown';
+  const now = Date.now();
+  const entry = authAttempts.get(key);
+
+  if (authAttempts.size > 5000) authAttempts.clear();
+
+  if (entry && now - entry.start < 15 * 60 * 1000 && entry.count >= 10) {
+    return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+  }
+
+  if (!entry || now - entry.start >= 15 * 60 * 1000) {
+    authAttempts.set(key, { start: now, count: 1 });
+  } else {
+    entry.count++;
+  }
+
+  next();
+}
+
+function hashToken(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function getSessionToken(req) {
+  const cookies = (req.headers.cookie || '').split(';');
+  const item = cookies.find(value => value.trim().startsWith('areanleh_session='));
+  return item ? item.trim().slice('areanleh_session='.length) : null;
+}
+
+function setSessionCookie(res, token) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie',
+    'areanleh_session=' + token +
+    '; HttpOnly; Path=/; SameSite=Lax; Max-Age=' +
+    (SESSION_DAYS * 24 * 60 * 60) + secure
+  );
+}
+
+function clearSessionCookie(res) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie',
+    'areanleh_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0' + secure
+  );
+}
+
+async function createSession(userId, res) {
+  const token = randomBytes(32).toString('hex');
+  const expires = new Date(Date.now() + SESSION_DAYS * 86400000);
+
+  await pool.query(
+    'INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
+    [userId, hashToken(token), expires]
+  );
+
+  setSessionCookie(res, token);
+}
+
+app.post('/api/auth/register', authRateLimit, async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+
+    if (password.length < 10 || password.length > 128) {
+      return res.status(400).json({ error: 'Password must be 10 to 128 characters.' });
+    }
+
+    const salt = randomBytes(16).toString('hex');
+    const derived = await scrypt(password, salt, 64);
+    const passwordHash = salt + ':' + Buffer.from(derived).toString('hex');
+
+    const result = await pool.query(
+      'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email, plan, created_at',
+      [email, passwordHash]
+    );
+
+    const user = result.rows[0];
+    await createSession(user.id, res);
+
+    res.status(201).json({ user });
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    }
+    console.error('Registration error:', error.message);
+    res.status(500).json({ error: 'Could not create account. Please try again.' });
+  }
+});
+
+app.post('/api/auth/login', authRateLimit, async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+
+    const result = await pool.query(
+      'SELECT id, email, password_hash, plan, created_at FROM users WHERE email = $1',
+      [email]
+    );
+
+    if (!result.rows.length) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    const user = result.rows[0];
+    const parts = user.password_hash.split(':');
+
+    if (parts.length !== 2) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    const storedHash = Buffer.from(parts[1], 'hex');
+    const actualHash = Buffer.from(await scrypt(password, parts[0], 64));
+
+    if (storedHash.length !== actualHash.length ||
+        !timingSafeEqual(storedHash, actualHash)) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    await createSession(user.id, res);
+    delete user.password_hash;
+    res.json({ user });
+  } catch (error) {
+    console.error('Login error:', error.message);
+    res.status(500).json({ error: 'Could not log in. Please try again.' });
+  }
+});
+
+app.get('/api/auth/me', async (req, res) => {
+  try {
+    const token = getSessionToken(req);
+    if (!token) return res.json({ user: null });
+
+    const result = await pool.query(
+      'SELECT u.id, u.email, u.plan, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > NOW()',
+      [hashToken(token)]
+    );
+
+    res.json({ user: result.rows[0] || null });
+  } catch (error) {
+    console.error('Session check error:', error.message);
+    res.status(503).json({ error: 'Could not verify session.' });
+  }
+});
+
+app.post('/api/auth/logout', async (req, res) => {
+  try {
+    const token = getSessionToken(req);
+    if (token) {
+      await pool.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)]);
+    }
+    clearSessionCookie(res);
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Logout error:', error.message);
+    res.status(500).json({ error: 'Could not log out.' });
+  }
+});
+
 
 app.get('*', (_req, res) => {
   res.sendFile(
