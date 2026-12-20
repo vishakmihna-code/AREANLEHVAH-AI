@@ -11,8 +11,101 @@ let currentId = localStorage.getItem("areanlehCurrentChat") || null;
 let attachedFile = null;
 let imageMode = false;
 
+let cloudSyncReady = false;
+let cloudSyncTimer = null;
+let cloudSyncBusy = false;
+let cloudRevision = 0;
+let cloudLoadedFor = null;
+
 function saveChats() {
-  localStorage.setItem("areanlehChats", JSON.stringify(conversations.slice(0, 50)));
+  const active = currentChat();
+  if (active) active.updatedAt = new Date().toISOString();
+
+  conversations = conversations.slice(0, 50);
+  localStorage.setItem("areanlehChats", JSON.stringify(conversations));
+  cloudRevision++;
+
+  if (cloudSyncReady) {
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(syncCloudHistory, 1200);
+  }
+}
+
+async function syncCloudHistory() {
+  if (!cloudSyncReady || cloudSyncBusy) return;
+  cloudSyncBusy = true;
+  const revision = cloudRevision;
+
+  try {
+    const response = await fetch("/api/conversations/sync", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({ conversations: conversations.slice(0, 50) })
+    });
+    if (!response.ok) {
+      if (response.status === 401) cloudSyncReady = false;
+      throw new Error("Cloud sync failed (" + response.status + ")");
+    }
+  } catch (error) {
+    console.error("Cloud sync:", error.message);
+  } finally {
+    cloudSyncBusy = false;
+    if (cloudSyncReady && cloudRevision !== revision) {
+      clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = setTimeout(syncCloudHistory, 1200);
+    }
+  }
+}
+
+async function loadCloudHistory(userId) {
+  const owner = localStorage.getItem("areanlehCloudOwner");
+
+  if (owner && owner !== String(userId)) {
+    conversations = [];
+    currentId = null;
+    localStorage.setItem("areanlehChats", "[]");
+    localStorage.removeItem("areanlehCurrentChat");
+  }
+
+  const response = await fetch("/api/conversations", {
+    credentials: "same-origin",
+    headers: { "Accept": "application/json" }
+  });
+  if (!response.ok) throw new Error("Could not load cloud history.");
+
+  const data = await response.json();
+  const merged = new Map();
+
+  for (const chat of conversations) merged.set(chat.id, chat);
+
+  for (const remote of data.conversations || []) {
+    const local = merged.get(remote.id);
+    const remoteTime = Date.parse(remote.updatedAt || 0) || 0;
+    const localTime = Date.parse(local?.updatedAt || 0) || 0;
+    if (!local || remoteTime >= localTime) merged.set(remote.id, remote);
+  }
+
+  conversations = [...merged.values()]
+    .sort((a, b) =>
+      (Date.parse(b.updatedAt || 0) || 0) -
+      (Date.parse(a.updatedAt || 0) || 0)
+    ).slice(0, 50);
+
+  localStorage.setItem("areanlehChats", JSON.stringify(conversations));
+  localStorage.setItem("areanlehCloudOwner", String(userId));
+  renderHistory();
+
+  if (currentId && currentChat()) {
+    loadChat(currentId);
+  } else if (conversations.length) {
+    currentId = conversations[0].id;
+    localStorage.setItem("areanlehCurrentChat", currentId);
+    loadChat(currentId);
+  }
+
+  cloudSyncReady = true;
+  saveChats();
 }
 
 function currentChat() {
@@ -257,7 +350,19 @@ async function refreshAccount() {
         " • " + (data.user.plan || "free").toUpperCase() + " plan";
       forms.style.display = "none";
       logout.style.display = "block";
+
+      if (cloudLoadedFor !== String(data.user.id)) {
+        cloudSyncReady = false;
+        try {
+          await loadCloudHistory(data.user.id);
+          cloudLoadedFor = String(data.user.id);
+        } catch (error) {
+          authMessage("Cloud history: " + error.message, true);
+        }
+      }
     } else {
+      cloudSyncReady = false;
+      cloudLoadedFor = null;
       info.textContent = "You are using Guest mode.";
       forms.style.display = "block";
       logout.style.display = "none";
@@ -355,6 +460,9 @@ $("#logoutButton").onclick = async () => {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Logout failed.");
+    cloudSyncReady = false;
+    cloudLoadedFor = null;
+    clearTimeout(cloudSyncTimer);
     authMessage("Logged out.");
     await refreshAccount();
   } catch (error) {
