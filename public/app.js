@@ -353,7 +353,7 @@ $("#getStarted").onclick = ()=>{
  $("#chatApp").style.display="flex";
 };
 
-if(true){
+if(false){
  $("#personalityScreen").style.display="flex";
  $("#chatApp").style.display="none";
 } else {
