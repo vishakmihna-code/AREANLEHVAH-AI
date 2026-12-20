@@ -164,7 +164,31 @@ function addMessage(role, content, save = true) {
 
   const bubble = document.createElement("div");
   bubble.className = "message-bubble";
-  bubble.textContent = content;
+  if (role === "assistant" && window.marked && window.DOMPurify) {
+    const html = window.marked.parse(content, { gfm: true, breaks: true });
+    bubble.innerHTML = window.DOMPurify.sanitize(html);
+
+    bubble.querySelectorAll("a").forEach(a => {
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+    });
+
+    bubble.querySelectorAll("pre").forEach(pre => {
+      const code = pre.querySelector("code");
+      if (!code) return;
+      const copyCode = document.createElement("button");
+      copyCode.className = "code-copy";
+      copyCode.textContent = "Copy code";
+      copyCode.onclick = async () => {
+        await navigator.clipboard.writeText(code.innerText);
+        copyCode.textContent = "Copied!";
+        setTimeout(() => copyCode.textContent = "Copy code", 1500);
+      };
+      pre.appendChild(copyCode);
+    });
+  } else {
+    bubble.textContent = content;
+  }
 
   wrapper.appendChild(bubble);
 
@@ -200,10 +224,11 @@ async function sendMessage(customText) {
   let mimeType = null;
 
   if (attachedFile) {
-    displayText += `\n[Attached file: ${attachedFile.name}]`;
+    const file = attachedFile;
+    displayText += "\n[Attached file: " + file.name + "]";
 
-    if (attachedFile.type.startsWith("image/")) {
-      if (attachedFile.size > 10 * 1024 * 1024) {
+    if (file.type.startsWith("image/")) {
+      if (file.size > 10 * 1024 * 1024) {
         alert("Image must be smaller than 10 MB.");
         return;
       }
@@ -212,11 +237,40 @@ async function sendMessage(customText) {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
         reader.onerror = reject;
-        reader.readAsDataURL(attachedFile);
+        reader.readAsDataURL(file);
       });
 
       imageData = dataUrl.split(",")[1];
-      mimeType = attachedFile.type;
+      mimeType = file.type;
+
+    } else if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        const uploadResponse = await fetch("/api/analyze-file", {
+          method: "POST",
+          body: formData
+        });
+
+        const uploadData = await uploadResponse.json();
+
+        if (!uploadResponse.ok) {
+          throw new Error(uploadData.error || "PDF reading failed.");
+        }
+
+        displayText += "\n\n[PDF CONTENT]\n" + uploadData.text;
+
+        if (uploadData.truncated) {
+          displayText += "\n[Note: PDF text was shortened to fit the processing limit.]";
+        }
+      } catch (error) {
+        alert("Could not read PDF: " + error.message);
+        return;
+      }
+    } else {
+      alert("Only images and PDF files are supported.");
+      return;
     }
   }
 
@@ -264,6 +318,7 @@ async function sendMessage(customText) {
     sendButton.disabled = false;
     attachedFile = null;
     $("#fileInput").value = "";
+    $("#documentInput").value = "";
     imageMode = false;
     $("#imageButton").classList.remove("active");
     input.placeholder = "Message AREANLEHVAH AI...";
@@ -479,15 +534,46 @@ $("#imageButton").onclick = () => {
     : "Message AREANLEHVAH AI...";
 };
 
-$("#attachButton").onclick = () => $("#fileInput").click();
+const attachmentMenu = $("#attachmentMenu");
 
-$("#fileInput").onchange = event => {
-  attachedFile = event.target.files[0] || null;
-
-  if (attachedFile) {
-    input.placeholder = "Attached: " + attachedFile.name;
-  }
+$("#attachButton").onclick = event => {
+  event.stopPropagation();
+  attachmentMenu.classList.toggle("show");
 };
+
+$("#photosOption").onclick = () => {
+  attachmentMenu.classList.remove("show");
+  $("#fileInput").click();
+};
+
+$("#documentsOption").onclick = () => {
+  attachmentMenu.classList.remove("show");
+  $("#documentInput").click();
+};
+
+document.addEventListener("click", event => {
+  if (!attachmentMenu.contains(event.target) && event.target !== $("#attachButton")) {
+    attachmentMenu.classList.remove("show");
+  }
+});
+
+function handleAttachment(event) {
+  const file = event.target.files[0] || null;
+
+  if (event.target.id === "documentInput" && file &&
+      !(/\.pdf$/i.test(file.name) || file.type === "application/pdf")) {
+    alert("Only PDF files are supported.");
+    event.target.value = "";
+    attachedFile = null;
+    return;
+  }
+
+  attachedFile = file;
+  if (attachedFile) input.placeholder = "Attached: " + attachedFile.name;
+}
+
+$("#fileInput").onchange = handleAttachment;
+$("#documentInput").onchange = handleAttachment;
 
 const SpeechRecognition =
   window.SpeechRecognition || window.webkitSpeechRecognition;

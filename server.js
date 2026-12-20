@@ -1,4 +1,8 @@
 import express from 'express';
+import multer from 'multer';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const pdfParse = require('pdf-parse');
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -14,7 +18,7 @@ const app = express();
 app.use(express.json({ limit: '20mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
 
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
@@ -56,6 +60,42 @@ app.get('/api/db-status', async (_req, res) => {
   }
 });
 
+
+const documentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024, files: 1 }
+});
+
+app.post('/api/analyze-file', documentUpload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
+
+    const filename = req.file.originalname || '';
+    const mime = req.file.mimetype || '';
+    let content = '';
+
+    if (mime === 'application/pdf' || /\.pdf$/i.test(filename)) {
+      const parsed = await pdfParse(req.file.buffer);
+      content = parsed.text || '';
+    } else {
+      return res.status(415).json({ error: 'Only PDF files are supported.' });
+    }
+
+    content = content.replace(/\\u0000/g, '').trim();
+
+    if (!content) return res.status(422).json({ error: 'No readable text found.' });
+
+    res.json({
+      filename,
+      text: content.slice(0, 15000),
+      truncated: content.length > 15000
+    });
+  } catch (error) {
+    console.error('Document analysis error:', error.message);
+    res.status(500).json({ error: 'Could not read the document.' });
+  }
+});
+
 // Multi-provider AI chat with automatic fallback
 app.post('/api/chat', async (req, res) => {
   const { messages = [], mode = 'chat', imageData, mimeType } = req.body || {};
@@ -91,7 +131,7 @@ app.post('/api/chat', async (req, res) => {
     providers.push({
       name: 'Gemini',
       model,
-      run: async () => {
+      run: async (signal) => {
         const contents = recent.map((m, index) => ({
           role: m.role === 'assistant' ? 'model' : 'user',
           parts: [
@@ -111,6 +151,7 @@ app.post('/api/chat', async (req, res) => {
               'Content-Type': 'application/json',
               'x-goog-api-key': process.env.GEMINI_API_KEY
             },
+            signal,
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents,
@@ -131,9 +172,10 @@ app.post('/api/chat', async (req, res) => {
   const openAIProvider = (name, key, endpoint, providerModel) => ({
     name,
     model: providerModel,
-    run: async () => {
+    run: async (signal) => {
       const r = await fetch(endpoint, {
         method: 'POST',
+        signal,
         headers: {
           'Content-Type': 'application/json',
           Authorization: 'Bearer ' + key
@@ -181,7 +223,26 @@ app.post('/api/chat', async (req, res) => {
 
   for (const provider of providers) {
     try {
-      const reply = await provider.run();
+      
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 60000);
+
+      let reply;
+      try {
+        reply = await Promise.race([
+          provider.run(controller.signal),
+          new Promise((_, reject) =>
+            controller.signal.addEventListener(
+              'abort',
+              () => reject(new Error('Provider timeout after 60 seconds.')),
+              { once: true }
+            )
+          )
+        ]);
+      } finally {
+        clearTimeout(timeout);
+      }
+
 
       if (typeof reply !== 'string' || !reply.trim()) {
         throw new Error('Provider returned an empty response.');
