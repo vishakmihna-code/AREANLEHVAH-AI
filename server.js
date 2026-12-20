@@ -225,7 +225,7 @@ app.post('/api/chat', async (req, res) => {
     try {
       
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 60000);
+      const timeout = setTimeout(() => controller.abort(), 25000);
 
       let reply;
       try {
@@ -234,7 +234,7 @@ app.post('/api/chat', async (req, res) => {
           new Promise((_, reject) =>
             controller.signal.addEventListener(
               'abort',
-              () => reject(new Error('Provider timeout after 60 seconds.')),
+              () => reject(new Error('Provider timeout after 25 seconds.')),
               { once: true }
             )
           )
