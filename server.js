@@ -127,6 +127,16 @@ app.post('/api/chat', async (req, res) => {
   const systemPrompt = prompts[mode] || prompts.chat;
   const providers = [];
 
+  if (process.env.NVIDIA_API_KEY) {
+    providers.push(openAIProvider(
+      'NVIDIA',
+      process.env.NVIDIA_API_KEY,
+      'https://integrate.api.nvidia.com/v1/chat/completions',
+      process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+    ));
+  }
+
+
   if (process.env.GEMINI_API_KEY) {
     providers.push({
       name: 'Gemini',
@@ -196,15 +206,6 @@ app.post('/api/chat', async (req, res) => {
       return d?.choices?.[0]?.message?.content || '';
     }
   });
-
-  if (process.env.NVIDIA_API_KEY) {
-    providers.push(openAIProvider(
-      'NVIDIA',
-      process.env.NVIDIA_API_KEY,
-      'https://integrate.api.nvidia.com/v1/chat/completions',
-      process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b'
-    ));
-  }
 
   if (process.env.GROQ_API_KEY) {
     providers.push(openAIProvider(
