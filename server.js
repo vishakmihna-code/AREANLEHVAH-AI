@@ -160,7 +160,7 @@ app.post('/api/chat', async (req, res) => {
       'NVIDIA',
       process.env.NVIDIA_API_KEY,
       'https://integrate.api.nvidia.com/v1/chat/completions',
-      process.env.NVIDIA_MODEL || 'nvidia/llama-3.3-nemotron-super-49b-v1'
+      process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b'
     ));
   }
 
