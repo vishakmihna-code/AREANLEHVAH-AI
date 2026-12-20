@@ -2,6 +2,7 @@ import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import pg from 'pg';
 
 dotenv.config();
 
@@ -13,6 +14,18 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL
+    ? { rejectUnauthorized: false }
+    : undefined,
+  max: 5
+});
+
+pool.on('error', (error) => {
+  console.error('PostgreSQL pool error:', error.message);
+});
+
 app.get('/api/status', (_req, res) => {
   res.json({
     name: 'AREANLEHVAH AI',
@@ -21,16 +34,47 @@ app.get('/api/status', (_req, res) => {
   });
 });
 
+// PostgreSQL connection test
+app.get('/api/db-status', async (_req, res) => {
+  try {
+    const result = await pool.query('SELECT NOW() AS time');
+
+    res.json({
+      connected: true,
+      message: 'PostgreSQL connected successfully',
+      time: result.rows[0].time
+    });
+  } catch (error) {
+    console.error('Database connection failed:', error.message);
+
+    res.status(503).json({
+      connected: false,
+      message: 'Database connection failed'
+    });
+  }
+});
+
+// Gemini AI chat
 app.post('/api/chat', async (req, res) => {
-  const { messages = [], mode = 'chat', imageData, mimeType } = req.body || {};
+  const {
+    messages = [],
+    mode = 'chat',
+    imageData,
+    mimeType
+  } = req.body || {};
 
   if (!Array.isArray(messages) || messages.length === 0) {
-    return res.status(400).json({ error: 'Add a message first.' });
+    return res.status(400).json({
+      error: 'Add a message first.'
+    });
   }
 
   const key = process.env.GEMINI_API_KEY;
+
   if (!key) {
-    return res.status(503).json({ error: 'Gemini API key is missing from .env.' });
+    return res.status(503).json({
+      error: 'Gemini API key is missing.'
+    });
   }
 
   const prompts = {
@@ -41,21 +85,33 @@ app.post('/api/chat', async (req, res) => {
     write: 'You are AREANLEHVAH AI Writing Assistant. Help draft, improve and translate writing.'
   };
 
-  const contents = messages.slice(-24)
+  const recentMessages = messages.slice(-24);
+
+  const contents = recentMessages
     .filter(m => ['user', 'assistant', 'model'].includes(m.role))
     .map((m, index) => ({
       role: m.role === 'assistant' ? 'model' : m.role,
       parts: [
         { text: String(m.content ?? '') },
-        ...(imageData && mimeType?.startsWith('image/') && m.role === 'user' && index === messages.length - 1
-          ? [{ inlineData: { mimeType, data: imageData } }]
+        ...(imageData &&
+          mimeType?.startsWith('image/') &&
+          m.role === 'user' &&
+          index === recentMessages.length - 1
+          ? [{
+              inlineData: {
+                mimeType,
+                data: imageData
+              }
+            }]
           : [])
       ]
     }))
     .filter(m => m.parts[0].text.trim());
 
   if (!contents.length) {
-    return res.status(400).json({ error: 'Add a message first.' });
+    return res.status(400).json({
+      error: 'Add a message first.'
+    });
   }
 
   try {
@@ -69,7 +125,9 @@ app.post('/api/chat', async (req, res) => {
         },
         body: JSON.stringify({
           systemInstruction: {
-            parts: [{ text: prompts[mode] || prompts.chat }]
+            parts: [{
+              text: prompts[mode] || prompts.chat
+            }]
           },
           contents,
           generationConfig: {
@@ -84,7 +142,8 @@ app.post('/api/chat', async (req, res) => {
 
     if (!response.ok) {
       return res.status(response.status).json({
-        error: data?.error?.message || 'Gemini API returned an error.'
+        error: data?.error?.message ||
+          'Gemini API returned an error.'
       });
     }
 
@@ -93,22 +152,39 @@ app.post('/api/chat', async (req, res) => {
       .join('');
 
     if (!reply) {
-      return res.status(502).json({ error: 'Gemini returned an empty response.' });
+      return res.status(502).json({
+        error: 'Gemini returned an empty response.'
+      });
     }
 
     res.json({ reply, model });
-  } catch (err) {
+
+  } catch (error) {
     res.status(502).json({
-      error: `Could not reach Gemini: ${err.message}`
+      error: `Could not reach Gemini: ${error.message}`
     });
   }
 });
 
-app.get('*', (_req, res) =>
-  res.sendFile(path.join(__dirname, 'public', 'index.html'))
-);
+app.get('*', (_req, res) => {
+  res.sendFile(
+    path.join(__dirname, 'public', 'index.html')
+  );
+});
 
 const port = Number(process.env.PORT || 3000);
-app.listen(port, '0.0.0.0', () =>
-  console.log(`AREANLEHVAH AI running at http://localhost:${port}`)
-);
+
+const server = app.listen(port, '0.0.0.0', () => {
+  console.log(
+    `AREANLEHVAH AI running at http://localhost:${port}`
+  );
+});
+
+async function shutdown() {
+  server.close();
+  await pool.end();
+  process.exit(0);
+}
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
