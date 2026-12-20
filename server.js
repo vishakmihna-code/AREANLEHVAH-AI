@@ -56,118 +56,153 @@ app.get('/api/db-status', async (_req, res) => {
   }
 });
 
-// Gemini AI chat
+// Multi-provider AI chat with automatic fallback
 app.post('/api/chat', async (req, res) => {
-  const {
-    messages = [],
-    mode = 'chat',
-    imageData,
-    mimeType
-  } = req.body || {};
+  const { messages = [], mode = 'chat', imageData, mimeType } = req.body || {};
 
-  if (!Array.isArray(messages) || messages.length === 0) {
-    return res.status(400).json({
-      error: 'Add a message first.'
-    });
-  }
-
-  const key = process.env.GEMINI_API_KEY;
-
-  if (!key) {
-    return res.status(503).json({
-      error: 'Gemini API key is missing.'
-    });
+  if (!Array.isArray(messages) || !messages.length) {
+    return res.status(400).json({ error: 'Add a message first.' });
   }
 
   const prompts = {
     chat: 'You are AREANLEHVAH AI, a helpful assistant. Support Malayalam and English.',
-    learn: 'You are AREANLEHVAH AI Learning Assistant. Teach step by step with simple examples. Support Malayalam and English.',
-    code: 'You are AREANLEHVAH AI Coding Assistant. Write secure, correct code and explain it clearly.',
-    math: 'You are AREANLEHVAH AI Math Assistant. Solve carefully and explain the steps.',
-    write: 'You are AREANLEHVAH AI Writing Assistant. Help draft, improve and translate writing.'
+    learn: 'You are AREANLEHVAH AI Learning Assistant. Teach step by step with simple examples.',
+    code: 'You are AREANLEHVAH AI Coding Assistant. Write secure, correct code.',
+    math: 'You are AREANLEHVAH AI Math Assistant. Solve carefully and explain steps.',
+    write: 'You are AREANLEHVAH AI Writing Assistant. Help draft and translate writing.'
   };
 
-  const recentMessages = messages.slice(-24);
-
-  const contents = recentMessages
+  const recent = messages.slice(-24)
     .filter(m => ['user', 'assistant', 'model'].includes(m.role))
-    .map((m, index) => ({
-      role: m.role === 'assistant' ? 'model' : m.role,
-      parts: [
-        { text: String(m.content ?? '') },
-        ...(imageData &&
-          mimeType?.startsWith('image/') &&
-          m.role === 'user' &&
-          index === recentMessages.length - 1
-          ? [{
-              inlineData: {
-                mimeType,
-                data: imageData
-              }
-            }]
-          : [])
-      ]
+    .map(m => ({
+      role: m.role === 'assistant' || m.role === 'model' ? 'assistant' : 'user',
+      content: String(m.content ?? '')
     }))
-    .filter(m => m.parts[0].text.trim());
+    .filter(m => m.content.trim());
 
-  if (!contents.length) {
-    return res.status(400).json({
-      error: 'Add a message first.'
+  if (!recent.length) {
+    return res.status(400).json({ error: 'Add a message first.' });
+  }
+
+  const systemPrompt = prompts[mode] || prompts.chat;
+  const providers = [];
+
+  if (process.env.GEMINI_API_KEY) {
+    providers.push({
+      name: 'Gemini',
+      model,
+      run: async () => {
+        const contents = recent.map((m, index) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [
+            { text: m.content },
+            ...(imageData && mimeType?.startsWith('image/') &&
+              index === recent.length - 1 && m.role === 'user'
+              ? [{ inlineData: { mimeType, data: imageData } }]
+              : [])
+          ]
+        }));
+
+        const r = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': process.env.GEMINI_API_KEY
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents,
+              generationConfig: { temperature: 0.7, maxOutputTokens: 1024 }
+            })
+          }
+        );
+
+        const d = await r.json();
+        if (!r.ok) throw new Error(d?.error?.message || 'Gemini request failed.');
+
+        return d?.candidates?.[0]?.content?.parts
+          ?.map(p => p.text || '').join('');
+      }
     });
   }
 
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
+  const openAIProvider = (name, key, endpoint, providerModel) => ({
+    name,
+    model: providerModel,
+    run: async () => {
+      const r = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-goog-api-key': key
+          Authorization: 'Bearer ' + key
         },
         body: JSON.stringify({
-          systemInstruction: {
-            parts: [{
-              text: prompts[mode] || prompts.chat
-            }]
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 1024
-          }
+          model: providerModel,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            ...recent
+          ],
+          temperature: 0.7,
+          max_tokens: 1024
         })
-      }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error: data?.error?.message ||
-          'Gemini API returned an error.'
       });
+
+      const d = await r.json();
+      if (!r.ok) throw new Error(d?.error?.message || name + ' request failed.');
+      return d?.choices?.[0]?.message?.content || '';
     }
+  });
 
-    const reply = data?.candidates?.[0]?.content?.parts
-      ?.map(part => part.text || '')
-      .join('');
-
-    if (!reply) {
-      return res.status(502).json({
-        error: 'Gemini returned an empty response.'
-      });
-    }
-
-    res.json({ reply, model });
-
-  } catch (error) {
-    res.status(502).json({
-      error: `Could not reach Gemini: ${error.message}`
-    });
+  if (process.env.NVIDIA_API_KEY) {
+    providers.push(openAIProvider(
+      'NVIDIA',
+      process.env.NVIDIA_API_KEY,
+      'https://integrate.api.nvidia.com/v1/chat/completions',
+      process.env.NVIDIA_MODEL || 'nvidia/llama-3.3-nemotron-super-49b-v1'
+    ));
   }
-});
 
+  if (process.env.GROQ_API_KEY) {
+    providers.push(openAIProvider(
+      'Groq',
+      process.env.GROQ_API_KEY,
+      'https://api.groq.com/openai/v1/chat/completions',
+      process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'
+    ));
+  }
+
+  if (!providers.length) {
+    return res.status(503).json({ error: 'No AI provider is configured.' });
+  }
+
+  const failures = [];
+
+  for (const provider of providers) {
+    try {
+      const reply = await provider.run();
+
+      if (typeof reply !== 'string' || !reply.trim()) {
+        throw new Error('Provider returned an empty response.');
+      }
+
+      return res.json({
+        reply,
+        model: provider.model,
+        provider: provider.name
+      });
+    } catch (error) {
+      console.error(provider.name + ' failed:', error.message);
+      failures.push(provider.name);
+    }
+  }
+
+  res.status(503).json({
+    error: 'All configured AI providers are unavailable. Please try again later.',
+    failedProviders: failures
+  });
+});
 
 const scrypt = promisify(scryptCallback);
 const SESSION_DAYS = 30;
