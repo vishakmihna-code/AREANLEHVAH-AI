@@ -682,3 +682,11 @@ if(false){
 }
 
 showPersonality(Number(localStorage.getItem("areanlehPersonalityIndex")||0));
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js")
+      .then(() => console.log("AREANLEHVAH AI PWA ready"))
+      .catch(err => console.error("PWA registration failed:", err));
+  });
+}
