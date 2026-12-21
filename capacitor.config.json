@@ -1,0 +1,12 @@
+{
+  "appId": "com.areanleh.ai",
+  "appName": "AREANLEHVAH AI",
+  "webDir": "public",
+  "server": {
+    "url": "https://areanlehvah-ai.onrender.com",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

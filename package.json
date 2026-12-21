@@ -9,6 +9,9 @@
     "dev": "node --watch server.js"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "multer": "^2.5.0",
